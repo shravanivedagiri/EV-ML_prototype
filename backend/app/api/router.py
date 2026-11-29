@@ -16,6 +16,7 @@ from app.api.routes import (
     planner_reports,
     pricing,
     sites,
+    station_predictions,
     vehicles,
 )
 
@@ -33,6 +34,7 @@ api_router.include_router(assistant.router, tags=["assistant"])
 api_router.include_router(consideration.router, tags=["planner"])
 api_router.include_router(planner_reports.router, tags=["planner"])
 api_router.include_router(capacity_gaps.router, tags=["planner"])
+api_router.include_router(station_predictions.router, tags=["planner"])
 api_router.include_router(payments.router, tags=["payments"])
 api_router.include_router(operator.router)
 api_router.include_router(fast_track.router)

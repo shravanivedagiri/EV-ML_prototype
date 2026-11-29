@@ -1,0 +1,166 @@
+{
+  "model_name": "random_forest",
+  "trained_at": "2026-11-28T09:16:51+00:00",
+  "sklearn_version": "1.9.1",
+  "n_samples": 1246,
+  "n_positive": 149,
+  "n_negative": 1097,
+  "n_train": 984,
+  "n_test": 262,
+  "features": [
+    "count_metro_station_1km",
+    "count_bus_station_1km",
+    "count_mall_1km",
+    "count_fuel_station_1km",
+    "count_parking_1km",
+    "dist_metro_station_km",
+    "dist_bus_station_km",
+    "dist_mall_km",
+    "dist_fuel_station_km",
+    "dist_parking_km",
+    "poi_count_500m",
+    "poi_count_2km",
+    "parking_capacity_1km",
+    "dist_substation_km",
+    "nearest_substation_kv",
+    "substations_3km",
+    "localities_1km",
+    "localities_3km",
+    "dist_city_centre_km"
+  ],
+  "cv": {
+    "folds": 5,
+    "strategy": "GroupKFold on spatial blocks",
+    "results": {
+      "logistic_regression": {
+        "mean_roc_auc": 0.6778,
+        "std_roc_auc": 0.1048
+      },
+      "random_forest": {
+        "mean_roc_auc": 0.7238,
+        "std_roc_auc": 0.0601
+      },
+      "gradient_boosting": {
+        "mean_roc_auc": 0.6827,
+        "std_roc_auc": 0.0586
+      }
+    }
+  },
+  "test": {
+    "roc_auc": 0.7415,
+    "average_precision": 0.4191,
+    "accuracy": 0.8244,
+    "precision": 0.3571,
+    "recall": 0.4412,
+    "f1": 0.3947,
+    "confusion_matrix": {
+      "tn": 201,
+      "fp": 27,
+      "fn": 19,
+      "tp": 15
+    },
+    "threshold": 0.5
+  },
+  "feature_importance": [
+    {
+      "feature": "dist_metro_station_km",
+      "label": "Distance to nearest metro station",
+      "importance": 0.0713
+    },
+    {
+      "feature": "poi_count_2km",
+      "label": "POIs within 2 km",
+      "importance": 0.051
+    },
+    {
+      "feature": "substations_3km",
+      "label": "Substations within 3 km",
+      "importance": 0.0343
+    },
+    {
+      "feature": "count_parking_1km",
+      "label": "Parkings within 1 km",
+      "importance": 0.0327
+    },
+    {
+      "feature": "dist_city_centre_km",
+      "label": "Distance to city centre",
+      "importance": 0.0133
+    },
+    {
+      "feature": "localities_3km",
+      "label": "Localities within 3 km",
+      "importance": 0.0106
+    },
+    {
+      "feature": "poi_count_500m",
+      "label": "POIs within 500 m",
+      "importance": 0.0099
+    },
+    {
+      "feature": "dist_bus_station_km",
+      "label": "Distance to nearest bus station",
+      "importance": 0.0096
+    },
+    {
+      "feature": "dist_fuel_station_km",
+      "label": "Distance to nearest fuel station",
+      "importance": 0.0094
+    },
+    {
+      "feature": "count_metro_station_1km",
+      "label": "Metro Stations within 1 km",
+      "importance": 0.0087
+    },
+    {
+      "feature": "dist_parking_km",
+      "label": "Distance to nearest parking",
+      "importance": 0.0054
+    },
+    {
+      "feature": "count_mall_1km",
+      "label": "Malls within 1 km",
+      "importance": 0.0042
+    },
+    {
+      "feature": "count_bus_station_1km",
+      "label": "Bus Stations within 1 km",
+      "importance": 0.0019
+    },
+    {
+      "feature": "dist_substation_km",
+      "label": "Distance to nearest substation",
+      "importance": 0.0018
+    },
+    {
+      "feature": "nearest_substation_kv",
+      "label": "Nearest substation voltage (kV)",
+      "importance": 0.0011
+    },
+    {
+      "feature": "localities_1km",
+      "label": "Localities within 1 km",
+      "importance": -0.0001
+    },
+    {
+      "feature": "parking_capacity_1km",
+      "label": "Tagged parking spaces within 1 km",
+      "importance": -0.0018
+    },
+    {
+      "feature": "count_fuel_station_1km",
+      "label": "Fuel Stations within 1 km",
+      "importance": -0.0041
+    },
+    {
+      "feature": "dist_mall_km",
+      "label": "Distance to nearest mall",
+      "importance": -0.0102
+    }
+  ],
+  "data_sources": {
+    "positives": "OpenChargeMap public chargers (data/chargers_bengaluru.json)",
+    "negatives": "OSM candidate sites >= 1 km from any charger + random background points",
+    "features": "OSM candidate sites, OSM/BESCOM substations, OSM localities"
+  }
+}

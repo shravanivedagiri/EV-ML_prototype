@@ -3,12 +3,10 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { GuestRoute, ProtectedRoute, RoleProtectedRoute } from "./components/auth/ProtectedRoute";
 import { AuthProvider } from "./context/AuthProvider";
 import { DriverLayout } from "./layouts/DriverLayout";
-import { OperatorLayout } from "./layouts/OperatorLayout";
 import { PlannerLayout } from "./layouts/PlannerLayout";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { AuthCallbackPage } from "./pages/auth/AuthCallbackPage";
 import { DriverSignupPage } from "./pages/auth/DriverSignupPage";
-import { OperatorSignupPage } from "./pages/auth/OperatorSignupPage";
 import { ForbiddenPage } from "./pages/auth/ForbiddenPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { LoginPage } from "./pages/auth/LoginPage";
@@ -29,9 +27,9 @@ import { PlannerConsiderationPage } from "./pages/planner/PlannerConsiderationPa
 import { PlannerDashboardPage } from "./pages/planner/PlannerDashboardPage";
 import { PlannerExplorerPage } from "./pages/planner/PlannerExplorerPage";
 import { PlannerGridPage } from "./pages/planner/PlannerGridPage";
+import { PlannerPredictionsPage } from "./pages/planner/PlannerPredictionsPage";
 import { PlannerReportsPage } from "./pages/planner/PlannerReportsPage";
 import { PlannerSiteDetailsPage } from "./pages/planner/PlannerSiteDetailsPage";
-import { OperatorDashboardPage } from "./pages/operator/OperatorDashboardPage";
 
 function App() {
   return (
@@ -69,14 +67,6 @@ function App() {
             element={
               <GuestRoute>
                 <DriverSignupPage />
-              </GuestRoute>
-            }
-          />
-          <Route
-            path="/signup/operator"
-            element={
-              <GuestRoute>
-                <OperatorSignupPage />
               </GuestRoute>
             }
           />
@@ -126,20 +116,11 @@ function App() {
             <Route index element={<PlannerDashboardPage />} />
             <Route path="explorer" element={<PlannerExplorerPage />} />
             <Route path="grid" element={<PlannerGridPage />} />
+            <Route path="predictions" element={<PlannerPredictionsPage />} />
             <Route path="plan" element={<PlannerBuildPlanPage />} />
             <Route path="consideration" element={<PlannerConsiderationPage />} />
             <Route path="reports" element={<PlannerReportsPage />} />
             <Route path="site/:siteId" element={<PlannerSiteDetailsPage />} />
-          </Route>
-          <Route
-            path="/operator"
-            element={
-              <RoleProtectedRoute role="operator">
-                <OperatorLayout />
-              </RoleProtectedRoute>
-            }
-          >
-            <Route index element={<OperatorDashboardPage />} />
           </Route>
           <Route
             path="/driver"

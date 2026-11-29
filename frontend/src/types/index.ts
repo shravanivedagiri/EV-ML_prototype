@@ -488,3 +488,52 @@ export interface FastTrackStatus {
   longitude: number | null;
   poll_hint: string;
 }
+
+// ML station prediction (backend/app/ml/station_model.py)
+export interface PredictionFeature {
+  key: string;
+  label: string;
+  value: number;
+}
+
+export interface PredictedStation {
+  rank: number;
+  id: string;
+  name: string;
+  category: string;
+  latitude: number;
+  longitude: number;
+  probability: number;
+  nearest_charger_km: number | null;
+  key_features: PredictionFeature[];
+}
+
+export interface PointPrediction {
+  latitude: number;
+  longitude: number;
+  probability: number;
+  predicted_station: boolean;
+  nearest_charger_km: number | null;
+  already_served: boolean;
+  key_features: PredictionFeature[];
+}
+
+export interface StationModelInfo {
+  model_name: string;
+  trained_at: string;
+  n_samples: number;
+  n_positive: number;
+  n_negative: number;
+  n_train: number;
+  n_test: number;
+  test_roc_auc: number;
+  test_average_precision: number;
+  test_accuracy: number;
+  test_precision: number;
+  test_recall: number;
+  test_f1: number;
+  confusion_matrix: { tn: number; fp: number; fn: number; tp: number };
+  cv_results: Record<string, { mean_roc_auc: number; std_roc_auc: number }>;
+  feature_importance: { feature: string; label: string; importance: number }[];
+  data_sources: Record<string, string>;
+}

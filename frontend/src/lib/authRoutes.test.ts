@@ -53,7 +53,7 @@ describe("homeForRole", () => {
     expect(homeForRole(profile({ role: "planner", verification_status: "approved" }))).toBe("/planner");
   });
 
-  it("sends operators to /operator without admin approval", () => {
-    expect(homeForRole(profile({ role: "operator", verification_status: "pending" }))).toBe("/operator");
+  it("sends legacy operator accounts to /forbidden now that the operator login is removed", () => {
+    expect(homeForRole(profile({ role: "operator", verification_status: "pending" }))).toBe("/forbidden");
   });
 });

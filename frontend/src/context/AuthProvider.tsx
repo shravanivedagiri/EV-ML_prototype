@@ -253,8 +253,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!supabase) {
           throw new Error("Supabase configuration error. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.");
         }
-        if (role !== "planner" && role !== "driver" && role !== "operator") {
-          throw new Error("Choose Planner, Driver, or Operator.");
+        if (role !== "planner" && role !== "driver") {
+          throw new Error("Choose Planner or Driver.");
         }
         const { data, error } = await supabase.auth.signUp({
           email,

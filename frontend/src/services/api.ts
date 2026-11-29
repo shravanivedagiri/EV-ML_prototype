@@ -426,6 +426,25 @@ export async function getCapacityGaps(): Promise<CapacityGap[]> {
   return data;
 }
 
+export async function getPredictedStations(limit: number = 15): Promise<import("../types").PredictedStation[]> {
+  const { data } = await client.get<import("../types").PredictedStation[]>("/api/planner/predicted-stations", {
+    params: { limit },
+  });
+  return data;
+}
+
+export async function predictStationAt(lat: number, lon: number): Promise<import("../types").PointPrediction> {
+  const { data } = await client.get<import("../types").PointPrediction>("/api/planner/predicted-stations/predict", {
+    params: { lat, lon },
+  });
+  return data;
+}
+
+export async function getStationModelInfo(): Promise<import("../types").StationModelInfo> {
+  const { data } = await client.get<import("../types").StationModelInfo>("/api/planner/predicted-stations/model");
+  return data;
+}
+
 export async function getOperatorChargers(): Promise<OperatorCharger[]> {
   const { data } = await client.get<OperatorCharger[]>("/api/operator/chargers");
   return data;

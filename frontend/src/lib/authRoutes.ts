@@ -17,7 +17,8 @@ export function homeForRole(roleOrProfile: UserRole | Profile | string | null | 
     return "/driver";
   }
   if (role === "operator") {
-    return "/operator";
+    // The company/operator login was removed; such accounts have no console.
+    return "/forbidden";
   }
   return "/";
 }

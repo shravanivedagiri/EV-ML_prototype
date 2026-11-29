@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { FileText, LayoutGrid, LogOut, MapPin, ClipboardList, Zap } from "lucide-react";
+import { BrainCircuit, FileText, LayoutGrid, LogOut, MapPin, ClipboardList, Zap } from "lucide-react";
 
 import { useAuth } from "../../hooks/useAuth";
 import { useConsiderationContext } from "../../context/ConsiderationContext";
@@ -19,6 +19,7 @@ export function Sidebar() {
   const items_nav = [
     { to: "/planner", label: "Overview", icon: LayoutGrid, end: true },
     { to: "/planner/explorer", label: "Site Explorer", icon: MapPin, end: false },
+    { to: "/planner/predictions", label: "Predicted Stations", icon: BrainCircuit, end: false },
     // Grid & Demand and Build Plan are hidden from nav per a scope decision on
     // the Overview redesign, not removed -- PlannerGridPage.tsx,
     // PlannerBuildPlanPage.tsx, and their routes in App.tsx are untouched and
