@@ -4,7 +4,7 @@ import { Map as MapLibreMap, Marker } from "maplibre-gl";
 import type { Charger, PredictedStation } from "../../types";
 import { hasValidCoordinates } from "../../utils/chargerFilters";
 import { getLightBasemapStyle } from "../../utils/mapStyle";
-import { probabilityColor } from "../../utils/predictions";
+import { recommendationColor } from "../../utils/predictions";
 
 const BENGALURU: [number, number] = [77.5946, 12.9716];
 const BBMP = { minLat: 12.8334905, maxLat: 13.1426196, minLon: 77.4598797, maxLon: 77.7840639 };
@@ -92,8 +92,8 @@ export function PredictedStationsMap({
       const selected = p.id === selectedId;
       const size = selected ? 30 : 24;
       el.className = "block cursor-pointer border-none bg-transparent p-0";
-      el.title = `${p.name} (${Math.round(p.probability * 100)}%)`;
-      el.innerHTML = `<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;background:${probabilityColor(p.probability)};color:#fff;font:700 11px/1 ui-monospace,monospace;border:2px solid ${selected ? "#111827" : "#fff"};box-shadow:0 1px 3px rgba(0,0,0,.25)">${p.rank}</span>`;
+      el.title = `${p.name}: ${p.recommendation}`;
+      el.innerHTML = `<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;background:${recommendationColor(p.recommendation)};color:#fff;font:700 11px/1 ui-monospace,monospace;border:2px solid ${selected ? "#111827" : "#fff"};box-shadow:0 1px 3px rgba(0,0,0,.25)">${p.rank}</span>`;
       el.addEventListener("click", (event) => {
         event.stopPropagation();
         onSelectRef.current(p.id);

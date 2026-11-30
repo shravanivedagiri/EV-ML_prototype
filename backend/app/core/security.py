@@ -6,9 +6,11 @@ with SUPABASE_JWT_SECRET for legacy projects that have not rotated keys.
 
 from __future__ import annotations
 
+import ssl
 from functools import lru_cache
 from typing import Any
 
+import certifi
 import jwt
 from fastapi import HTTPException, status
 from jwt import PyJWKClient
@@ -33,7 +35,13 @@ def _unauthorized(detail: str = "Invalid session") -> HTTPException:
 
 @lru_cache(maxsize=1)
 def _jwks_client(jwks_url: str) -> PyJWKClient:
-    return PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=300, timeout=10)
+    # Use certifi's CA bundle: some Python installs (e.g. python.org macOS builds)
+    # ship without system root certificates, which makes the JWKS fetch fail
+    # with CERTIFICATE_VERIFY_FAILED and every valid token get rejected.
+    ssl_context = ssl.create_default_context(cafile=certifi.where())
+    return PyJWKClient(
+        jwks_url, cache_jwk_set=True, lifespan=300, timeout=10, ssl_context=ssl_context
+    )
 
 
 def verify_supabase_jwt(token: str) -> dict[str, Any]:

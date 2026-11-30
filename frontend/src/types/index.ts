@@ -504,15 +504,19 @@ export interface PredictedStation {
   latitude: number;
   longitude: number;
   probability: number;
+  recommendation: BuildRecommendation;
   nearest_charger_km: number | null;
   key_features: PredictionFeature[];
 }
+
+export type BuildRecommendation = "BUILD A STATION" | "DO NOT BUILD A STATION";
 
 export interface PointPrediction {
   latitude: number;
   longitude: number;
   probability: number;
   predicted_station: boolean;
+  recommendation: BuildRecommendation;
   nearest_charger_km: number | null;
   already_served: boolean;
   key_features: PredictionFeature[];

@@ -13,13 +13,12 @@ def ctx():
     return sm.CityContext.load()
 
 
-def test_features_never_use_charger_locations(ctx):
-    """Distance to existing chargers is the label; it must not leak in."""
-    assert not any("charger" in name for name in sm.FEATURE_NAMES)
-    lat, lon = np.array([12.97]), np.array([77.59])
-    before = sm.build_features(ctx, lat, lon)
-    ctx_no_chargers = sm.CityContext(**{**ctx.__dict__, "chargers": [], "chg_lat": np.zeros(0), "chg_lon": np.zeros(0)})
-    assert np.array_equal(before, sm.build_features(ctx_no_chargers, lat, lon))
+def test_coverage_features_reflect_existing_chargers(ctx):
+    """Current coverage is an input to the build decision."""
+    assert {"dist_charger_km", "chargers_2km"} <= set(sm.FEATURE_NAMES)
+    i = sm.FEATURE_NAMES.index("dist_charger_km")
+    X = sm.build_features(ctx, ctx.chg_lat[:5], ctx.chg_lon[:5])
+    assert np.allclose(X[:, i], 0.0, atol=1e-6)  # standing at a charger, the gap is zero
 
 
 def test_feature_matrix_shape_and_finite(ctx):
@@ -28,12 +27,34 @@ def test_feature_matrix_shape_and_finite(ctx):
     assert np.isfinite(X).all()
 
 
-def test_dataset_labels_and_negative_distance(ctx):
+def test_build_target_is_unserved_grid_ready_demand_gap(ctx):
     data = sm.build_dataset(ctx)
     assert set(np.unique(data.y)) == {0, 1}
-    neg = data.y == 0
-    dist = ctx.nearest_charger_km(data.lat[neg], data.lon[neg])
-    assert (dist >= sm.NEGATIVE_MIN_CHARGER_KM).all()
+    idx = {n: i for i, n in enumerate(sm.FEATURE_NAMES)}
+    build = data.y == 1
+    assert (data.X[build, idx["dist_charger_km"]] >= sm.UNSERVED_MIN_KM).all()
+    assert (data.X[build, idx["dist_substation_km"]] <= sm.GRID_MAX_KM).all()
+    # Not a station-existence label: a place that already has a charger is never BUILD.
+    served = data.X[:, idx["dist_charger_km"]] < sm.UNSERVED_MIN_KM
+    assert (data.y[served] == 0).all()
+
+
+def test_random_forest_only():
+    assert list(sm.candidate_models()) == ["random_forest"]
+    _, report = sm.load()
+    assert report["model_name"] == "random_forest"
+
+
+def test_recommend_labels():
+    assert sm.recommend(0.9) == "BUILD A STATION"
+    assert sm.recommend(0.1) == "DO NOT BUILD A STATION"
+
+
+def test_report_has_roc_curve_and_classification_report():
+    _, report = sm.load()
+    roc = report["test"]["roc_curve"]
+    assert roc[0]["fpr"] == 0 and roc[-1]["tpr"] == 1
+    assert "BUILD A STATION" in report["test"]["classification_report"]
 
 
 def test_saved_model_beats_chance_on_spatial_test():
@@ -76,12 +97,15 @@ def test_predicted_stations_endpoint(planner_client):
     probs = [r["probability"] for r in rows]
     assert probs == sorted(probs, reverse=True)
     assert all(r["nearest_charger_km"] is None or r["nearest_charger_km"] >= 1.0 for r in rows)
+    assert all(r["recommendation"] in {"BUILD A STATION", "DO NOT BUILD A STATION"} for r in rows)
 
 
 def test_point_prediction_and_bbox(planner_client):
     ok = planner_client.get("/api/planner/predicted-stations/predict", params={"lat": 12.9352, "lon": 77.6245})
     assert ok.status_code == 200
-    assert 0 <= ok.json()["probability"] <= 1
+    body = ok.json()
+    assert 0 <= body["probability"] <= 1
+    assert body["recommendation"] == ("BUILD A STATION" if body["predicted_station"] else "DO NOT BUILD A STATION")
     outside = planner_client.get("/api/planner/predicted-stations/predict", params={"lat": 19.07, "lon": 72.87})
     assert outside.status_code == 422
 

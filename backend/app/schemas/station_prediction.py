@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+Recommendation = Literal["BUILD A STATION", "DO NOT BUILD A STATION"]
 
 
 class PredictionFeature(BaseModel):
@@ -14,7 +18,8 @@ class PredictedStationRead(BaseModel):
     category: str
     latitude: float
     longitude: float
-    probability: float = Field(ge=0, le=1, description="Model probability that this location suits a charging station")
+    probability: float = Field(ge=0, le=1, description="Model probability that a new charging station should be built here")
+    recommendation: Recommendation = "DO NOT BUILD A STATION"
     nearest_charger_km: float | None = Field(None, description="Distance to the nearest existing public charger")
     key_features: list[PredictionFeature]
 
@@ -23,7 +28,8 @@ class PointPredictionRead(BaseModel):
     latitude: float
     longitude: float
     probability: float = Field(ge=0, le=1)
-    predicted_station: bool
+    predicted_station: bool = Field(description="True when the recommendation is BUILD A STATION")
+    recommendation: Recommendation = "DO NOT BUILD A STATION"
     nearest_charger_km: float | None
     already_served: bool
     key_features: list[PredictionFeature]

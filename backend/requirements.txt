@@ -17,3 +17,5 @@ ocpp>=2.0.0
 numpy>=1.26.0
 scikit-learn>=1.5.0
 joblib>=1.3.0
+certifi>=2024.2.2
+matplotlib>=3.8  # ROC curve image from app/ml/station_model.py

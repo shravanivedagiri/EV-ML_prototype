@@ -1,6 +1,6 @@
-/** Marker / text colour for an ML station-prediction probability (0-1). */
-export function probabilityColor(p: number): string {
-  if (p >= 0.5) return "#2F7D5B";
-  if (p >= 0.3) return "#B7863A";
-  return "#6B7A90";
+import type { BuildRecommendation } from "../types";
+
+/** Marker / text colour for a build recommendation. */
+export function recommendationColor(r: BuildRecommendation): string {
+  return r === "BUILD A STATION" ? "#2F7D5B" : "#6B7A90";
 }

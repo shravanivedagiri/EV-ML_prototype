@@ -1,12 +1,12 @@
 {
   "model_name": "random_forest",
-  "trained_at": "2026-11-28T09:16:51+00:00",
+  "trained_at": "2026-11-30T18:02:23+00:00",
   "sklearn_version": "1.9.1",
-  "n_samples": 1246,
-  "n_positive": 149,
-  "n_negative": 1097,
-  "n_train": 984,
-  "n_test": 262,
+  "n_samples": 2451,
+  "n_positive": 291,
+  "n_negative": 2160,
+  "n_train": 1951,
+  "n_test": 500,
   "features": [
     "count_metro_station_1km",
     "count_bus_station_1km",
@@ -26,116 +26,477 @@
     "substations_3km",
     "localities_1km",
     "localities_3km",
-    "dist_city_centre_km"
+    "dist_city_centre_km",
+    "dist_charger_km",
+    "chargers_2km"
   ],
+  "target": {
+    "name": "build_new_station",
+    "classes": [
+      "DO NOT BUILD A STATION",
+      "BUILD A STATION"
+    ],
+    "rule": "BUILD A STATION = no charger within unserved_min_km AND substation within grid_max_km AND demand score >= demand_threshold (median demand of existing charger sites)",
+    "unserved_min_km": 1.0,
+    "grid_max_km": 1.0,
+    "demand_threshold": 0.5234,
+    "demand_components": [
+      "poi_count_2km",
+      "poi_count_500m",
+      "dist_metro_station_km",
+      "parking_capacity_1km",
+      "localities_3km"
+    ]
+  },
   "cv": {
     "folds": 5,
-    "strategy": "GroupKFold on spatial blocks",
+    "strategy": "GroupKFold on spatial blocks (Random Forest only)",
     "results": {
-      "logistic_regression": {
-        "mean_roc_auc": 0.6778,
-        "std_roc_auc": 0.1048
-      },
       "random_forest": {
-        "mean_roc_auc": 0.7238,
-        "std_roc_auc": 0.0601
-      },
-      "gradient_boosting": {
-        "mean_roc_auc": 0.6827,
-        "std_roc_auc": 0.0586
+        "mean_roc_auc": 0.9936,
+        "std_roc_auc": 0.0052
       }
     }
   },
   "test": {
-    "roc_auc": 0.7415,
-    "average_precision": 0.4191,
-    "accuracy": 0.8244,
-    "precision": 0.3571,
-    "recall": 0.4412,
-    "f1": 0.3947,
+    "roc_auc": 0.9995,
+    "average_precision": 0.9957,
+    "accuracy": 0.988,
+    "precision": 0.9787,
+    "recall": 0.902,
+    "f1": 0.9388,
     "confusion_matrix": {
-      "tn": 201,
-      "fp": 27,
-      "fn": 19,
-      "tp": 15
+      "tn": 448,
+      "fp": 1,
+      "fn": 5,
+      "tp": 46
     },
-    "threshold": 0.5
+    "threshold": 0.5,
+    "roc_curve": [
+      {
+        "fpr": 0.0,
+        "tpr": 0.0,
+        "threshold": null
+      },
+      {
+        "fpr": 0.0,
+        "tpr": 0.0196,
+        "threshold": 0.9892
+      },
+      {
+        "fpr": 0.0,
+        "tpr": 0.8627,
+        "threshold": 0.7603
+      },
+      {
+        "fpr": 0.0022,
+        "tpr": 0.8627,
+        "threshold": 0.6528
+      },
+      {
+        "fpr": 0.0022,
+        "tpr": 0.9216,
+        "threshold": 0.4965
+      },
+      {
+        "fpr": 0.0045,
+        "tpr": 0.9216,
+        "threshold": 0.4856
+      },
+      {
+        "fpr": 0.0045,
+        "tpr": 1.0,
+        "threshold": 0.4319
+      },
+      {
+        "fpr": 0.1336,
+        "tpr": 1.0,
+        "threshold": 0.064
+      },
+      {
+        "fpr": 0.1381,
+        "tpr": 1.0,
+        "threshold": 0.0638
+      },
+      {
+        "fpr": 0.2851,
+        "tpr": 1.0,
+        "threshold": 0.0316
+      },
+      {
+        "fpr": 0.3341,
+        "tpr": 1.0,
+        "threshold": 0.0267
+      },
+      {
+        "fpr": 0.3385,
+        "tpr": 1.0,
+        "threshold": 0.0261
+      },
+      {
+        "fpr": 0.4165,
+        "tpr": 1.0,
+        "threshold": 0.0172
+      },
+      {
+        "fpr": 0.4209,
+        "tpr": 1.0,
+        "threshold": 0.0169
+      },
+      {
+        "fpr": 0.4298,
+        "tpr": 1.0,
+        "threshold": 0.0163
+      },
+      {
+        "fpr": 0.4343,
+        "tpr": 1.0,
+        "threshold": 0.0163
+      },
+      {
+        "fpr": 0.461,
+        "tpr": 1.0,
+        "threshold": 0.0141
+      },
+      {
+        "fpr": 0.4655,
+        "tpr": 1.0,
+        "threshold": 0.014
+      },
+      {
+        "fpr": 0.51,
+        "tpr": 1.0,
+        "threshold": 0.0112
+      },
+      {
+        "fpr": 0.5145,
+        "tpr": 1.0,
+        "threshold": 0.0111
+      },
+      {
+        "fpr": 0.5479,
+        "tpr": 1.0,
+        "threshold": 0.0095
+      },
+      {
+        "fpr": 0.5523,
+        "tpr": 1.0,
+        "threshold": 0.0093
+      },
+      {
+        "fpr": 0.5568,
+        "tpr": 1.0,
+        "threshold": 0.0093
+      },
+      {
+        "fpr": 0.5635,
+        "tpr": 1.0,
+        "threshold": 0.0089
+      },
+      {
+        "fpr": 0.5679,
+        "tpr": 1.0,
+        "threshold": 0.0088
+      },
+      {
+        "fpr": 0.5724,
+        "tpr": 1.0,
+        "threshold": 0.0085
+      },
+      {
+        "fpr": 0.5768,
+        "tpr": 1.0,
+        "threshold": 0.0084
+      },
+      {
+        "fpr": 0.588,
+        "tpr": 1.0,
+        "threshold": 0.0081
+      },
+      {
+        "fpr": 0.5924,
+        "tpr": 1.0,
+        "threshold": 0.008
+      },
+      {
+        "fpr": 0.5969,
+        "tpr": 1.0,
+        "threshold": 0.0079
+      },
+      {
+        "fpr": 0.6102,
+        "tpr": 1.0,
+        "threshold": 0.0068
+      },
+      {
+        "fpr": 0.6147,
+        "tpr": 1.0,
+        "threshold": 0.0067
+      },
+      {
+        "fpr": 0.6169,
+        "tpr": 1.0,
+        "threshold": 0.0067
+      },
+      {
+        "fpr": 0.6214,
+        "tpr": 1.0,
+        "threshold": 0.0067
+      },
+      {
+        "fpr": 0.6258,
+        "tpr": 1.0,
+        "threshold": 0.0065
+      },
+      {
+        "fpr": 0.6303,
+        "tpr": 1.0,
+        "threshold": 0.0065
+      },
+      {
+        "fpr": 0.6459,
+        "tpr": 1.0,
+        "threshold": 0.006
+      },
+      {
+        "fpr": 0.6503,
+        "tpr": 1.0,
+        "threshold": 0.0059
+      },
+      {
+        "fpr": 0.6659,
+        "tpr": 1.0,
+        "threshold": 0.0055
+      },
+      {
+        "fpr": 0.6704,
+        "tpr": 1.0,
+        "threshold": 0.0055
+      },
+      {
+        "fpr": 0.6927,
+        "tpr": 1.0,
+        "threshold": 0.0046
+      },
+      {
+        "fpr": 0.7016,
+        "tpr": 1.0,
+        "threshold": 0.0041
+      },
+      {
+        "fpr": 0.7082,
+        "tpr": 1.0,
+        "threshold": 0.004
+      },
+      {
+        "fpr": 0.7127,
+        "tpr": 1.0,
+        "threshold": 0.0039
+      },
+      {
+        "fpr": 0.7171,
+        "tpr": 1.0,
+        "threshold": 0.0038
+      },
+      {
+        "fpr": 0.7194,
+        "tpr": 1.0,
+        "threshold": 0.0038
+      },
+      {
+        "fpr": 0.7261,
+        "tpr": 1.0,
+        "threshold": 0.0038
+      },
+      {
+        "fpr": 0.7305,
+        "tpr": 1.0,
+        "threshold": 0.0037
+      },
+      {
+        "fpr": 0.7372,
+        "tpr": 1.0,
+        "threshold": 0.0037
+      },
+      {
+        "fpr": 0.7483,
+        "tpr": 1.0,
+        "threshold": 0.0024
+      },
+      {
+        "fpr": 0.7773,
+        "tpr": 1.0,
+        "threshold": 0.0024
+      },
+      {
+        "fpr": 0.784,
+        "tpr": 1.0,
+        "threshold": 0.0023
+      },
+      {
+        "fpr": 0.7884,
+        "tpr": 1.0,
+        "threshold": 0.0022
+      },
+      {
+        "fpr": 0.7951,
+        "tpr": 1.0,
+        "threshold": 0.0021
+      },
+      {
+        "fpr": 0.8018,
+        "tpr": 1.0,
+        "threshold": 0.002
+      },
+      {
+        "fpr": 0.8107,
+        "tpr": 1.0,
+        "threshold": 0.0019
+      },
+      {
+        "fpr": 0.8196,
+        "tpr": 1.0,
+        "threshold": 0.0018
+      },
+      {
+        "fpr": 0.8307,
+        "tpr": 1.0,
+        "threshold": 0.0016
+      },
+      {
+        "fpr": 0.8352,
+        "tpr": 1.0,
+        "threshold": 0.0015
+      },
+      {
+        "fpr": 1.0,
+        "tpr": 1.0,
+        "threshold": 0.0
+      }
+    ],
+    "classification_report": {
+      "DO NOT BUILD A STATION": {
+        "precision": 0.9889624724061811,
+        "recall": 0.9977728285077951,
+        "f1-score": 0.9933481152993349,
+        "support": 449.0
+      },
+      "BUILD A STATION": {
+        "precision": 0.9787234042553191,
+        "recall": 0.9019607843137255,
+        "f1-score": 0.9387755102040817,
+        "support": 51.0
+      },
+      "accuracy": 0.988,
+      "macro avg": {
+        "precision": 0.9838429383307501,
+        "recall": 0.9498668064107603,
+        "f1-score": 0.9660618127517082,
+        "support": 500.0
+      },
+      "weighted avg": {
+        "precision": 0.9879180874547931,
+        "recall": 0.988,
+        "f1-score": 0.987781709579619,
+        "support": 500.0
+      }
+    }
   },
   "feature_importance": [
     {
-      "feature": "dist_metro_station_km",
-      "label": "Distance to nearest metro station",
-      "importance": 0.0713
-    },
-    {
-      "feature": "poi_count_2km",
-      "label": "POIs within 2 km",
-      "importance": 0.051
-    },
-    {
-      "feature": "substations_3km",
-      "label": "Substations within 3 km",
-      "importance": 0.0343
-    },
-    {
-      "feature": "count_parking_1km",
-      "label": "Parkings within 1 km",
-      "importance": 0.0327
-    },
-    {
-      "feature": "dist_city_centre_km",
-      "label": "Distance to city centre",
-      "importance": 0.0133
-    },
-    {
-      "feature": "localities_3km",
-      "label": "Localities within 3 km",
-      "importance": 0.0106
-    },
-    {
-      "feature": "poi_count_500m",
-      "label": "POIs within 500 m",
-      "importance": 0.0099
-    },
-    {
-      "feature": "dist_bus_station_km",
-      "label": "Distance to nearest bus station",
-      "importance": 0.0096
-    },
-    {
-      "feature": "dist_fuel_station_km",
-      "label": "Distance to nearest fuel station",
-      "importance": 0.0094
-    },
-    {
-      "feature": "count_metro_station_1km",
-      "label": "Metro Stations within 1 km",
-      "importance": 0.0087
-    },
-    {
-      "feature": "dist_parking_km",
-      "label": "Distance to nearest parking",
-      "importance": 0.0054
-    },
-    {
-      "feature": "count_mall_1km",
-      "label": "Malls within 1 km",
-      "importance": 0.0042
-    },
-    {
-      "feature": "count_bus_station_1km",
-      "label": "Bus Stations within 1 km",
-      "importance": 0.0019
+      "feature": "dist_charger_km",
+      "label": "Distance to nearest existing charger",
+      "importance": 0.2171
     },
     {
       "feature": "dist_substation_km",
       "label": "Distance to nearest substation",
-      "importance": 0.0018
+      "importance": 0.0165
+    },
+    {
+      "feature": "dist_metro_station_km",
+      "label": "Distance to nearest metro station",
+      "importance": 0.0065
+    },
+    {
+      "feature": "poi_count_2km",
+      "label": "POIs within 2 km",
+      "importance": 0.0009
+    },
+    {
+      "feature": "poi_count_500m",
+      "label": "POIs within 500 m",
+      "importance": 0.0007
+    },
+    {
+      "feature": "localities_3km",
+      "label": "Localities within 3 km",
+      "importance": 0.0004
+    },
+    {
+      "feature": "dist_city_centre_km",
+      "label": "Distance to city centre",
+      "importance": 0.0004
+    },
+    {
+      "feature": "substations_3km",
+      "label": "Substations within 3 km",
+      "importance": 0.0002
+    },
+    {
+      "feature": "count_metro_station_1km",
+      "label": "Metro Stations within 1 km",
+      "importance": -0.0
+    },
+    {
+      "feature": "count_bus_station_1km",
+      "label": "Bus Stations within 1 km",
+      "importance": -0.0
+    },
+    {
+      "feature": "count_mall_1km",
+      "label": "Malls within 1 km",
+      "importance": -0.0
+    },
+    {
+      "feature": "dist_bus_station_km",
+      "label": "Distance to nearest bus station",
+      "importance": -0.0
+    },
+    {
+      "feature": "dist_fuel_station_km",
+      "label": "Distance to nearest fuel station",
+      "importance": -0.0
+    },
+    {
+      "feature": "parking_capacity_1km",
+      "label": "Tagged parking spaces within 1 km",
+      "importance": 0.0
     },
     {
       "feature": "nearest_substation_kv",
       "label": "Nearest substation voltage (kV)",
-      "importance": 0.0011
+      "importance": -0.0
+    },
+    {
+      "feature": "count_fuel_station_1km",
+      "label": "Fuel Stations within 1 km",
+      "importance": -0.0001
+    },
+    {
+      "feature": "count_parking_1km",
+      "label": "Parkings within 1 km",
+      "importance": -0.0001
+    },
+    {
+      "feature": "dist_mall_km",
+      "label": "Distance to nearest mall",
+      "importance": -0.0001
+    },
+    {
+      "feature": "dist_parking_km",
+      "label": "Distance to nearest parking",
+      "importance": -0.0001
     },
     {
       "feature": "localities_1km",
@@ -143,24 +504,15 @@
       "importance": -0.0001
     },
     {
-      "feature": "parking_capacity_1km",
-      "label": "Tagged parking spaces within 1 km",
-      "importance": -0.0018
-    },
-    {
-      "feature": "count_fuel_station_1km",
-      "label": "Fuel Stations within 1 km",
-      "importance": -0.0041
-    },
-    {
-      "feature": "dist_mall_km",
-      "label": "Distance to nearest mall",
-      "importance": -0.0102
+      "feature": "chargers_2km",
+      "label": "Existing chargers within 2 km",
+      "importance": -0.0002
     }
   ],
   "data_sources": {
-    "positives": "OpenChargeMap public chargers (data/chargers_bengaluru.json)",
-    "negatives": "OSM candidate sites >= 1 km from any charger + random background points",
-    "features": "OSM candidate sites, OSM/BESCOM substations, OSM localities"
+    "samples": "OSM candidate sites (data/candidate_sites_bengaluru.json) + random background points",
+    "labels": "Unserved demand gap: no charger within 1 km + substation within 1 km + proven demand",
+    "coverage": "OpenChargeMap public chargers (data/chargers_bengaluru.json)",
+    "features": "OSM candidate sites, OSM/BESCOM substations, OSM localities, OCM chargers"
   }
 }

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LIMIT = 15
 MAX_LIMIT = 50
-UNSERVED_MIN_KM = sm.NEGATIVE_MIN_CHARGER_KM  # no charger within this -> candidate is unserved
+UNSERVED_MIN_KM = sm.UNSERVED_MIN_KM  # no charger within this -> candidate is unserved
 SPREAD_MIN_KM = 1.0  # predictions shown at least this far apart
 KEY_FEATURE_COUNT = 4
 
@@ -82,7 +82,7 @@ def _scored_candidates() -> list[dict[str, Any]]:
 
 
 def list_predicted_stations(limit: int = DEFAULT_LIMIT) -> list[PredictedStationRead]:
-    """Top unserved candidate sites by predicted probability, spread apart."""
+    """Top unserved candidate sites by BUILD probability, spread apart."""
     _, report = _model()
     limit = max(1, min(limit, MAX_LIMIT))
     unserved = [
@@ -98,6 +98,7 @@ def list_predicted_stations(limit: int = DEFAULT_LIMIT) -> list[PredictedStation
             latitude=r["latitude"],
             longitude=r["longitude"],
             probability=round(r["probability"], 4),
+            recommendation=sm.recommend(r["probability"]),
             nearest_charger_km=None if r["nearest_charger_km"] is None else round(r["nearest_charger_km"], 2),
             key_features=_key_features(r["X"], report),
         )
@@ -124,6 +125,7 @@ def predict_point(latitude: float, longitude: float) -> PointPredictionRead:
         longitude=longitude,
         probability=round(probability, 4),
         predicted_station=probability >= sm.DECISION_THRESHOLD,
+        recommendation=sm.recommend(probability),
         nearest_charger_km=nearest_km,
         already_served=nearest_km is not None and nearest_km < UNSERVED_MIN_KM,
         key_features=_key_features(X[0], report),

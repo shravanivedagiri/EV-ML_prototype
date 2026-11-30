@@ -7,49 +7,31 @@ import { TopBar } from "../../components/planner/TopBar";
 import { ScreenState } from "../../components/common/ScreenState";
 import { useChargers } from "../../hooks/useApiData";
 import { useAsync } from "../../hooks/useAsync";
-import { getPredictedStations, getStationModelInfo, predictStationAt } from "../../services/api";
-import type { PointPrediction, PredictionFeature } from "../../types";
+import { getPredictedStations, predictStationAt } from "../../services/api";
+import type { BuildRecommendation, PointPrediction } from "../../types";
 import { getErrorMessage } from "../../utils/errors";
-import { probabilityColor } from "../../utils/predictions";
+import { recommendationColor } from "../../utils/predictions";
 
 const LIMIT = 20;
-
-const MODEL_LABEL: Record<string, string> = {
-  logistic_regression: "Logistic regression",
-  random_forest: "Random forest",
-  gradient_boosting: "Gradient boosting",
-};
-
-function pct(value: number): string {
-  return `${Math.round(value * 100)}%`;
-}
-
-function formatFeature(f: PredictionFeature): string {
-  if (f.key.startsWith("dist_")) return `${f.value.toFixed(2)} km`;
-  if (f.key === "nearest_substation_kv") return f.value > 0 ? `${f.value.toFixed(0)} kV` : "Unknown";
-  return f.value.toFixed(0);
-}
 
 function categoryLabel(category: string): string {
   return category.replace(/_/g, " ");
 }
 
-function FeatureList({ features }: { features: PredictionFeature[] }) {
+function RecommendationBadge({ value }: { value: BuildRecommendation }) {
+  const color = recommendationColor(value);
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-      {features.map((f) => (
-        <div key={f.key}>
-          <dt className="text-vo-muted">{f.label}</dt>
-          <dd className="font-mono font-semibold text-vo-text">{formatFeature(f)}</dd>
-        </div>
-      ))}
-    </dl>
+    <span
+      className="inline-block shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide"
+      style={{ color, borderColor: color }}
+    >
+      {value}
+    </span>
   );
 }
 
 export function PlannerPredictionsPage() {
   const predictions = useAsync(() => getPredictedStations(LIMIT), []);
-  const modelInfo = useAsync(() => getStationModelInfo(), []);
   const { data: chargers } = useChargers();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -74,10 +56,6 @@ export function PlannerPredictionsPage() {
       .finally(() => setChecking(false));
   }
 
-  const info = modelInfo.data;
-  const topImportance = (info?.feature_importance ?? []).filter((f) => f.importance > 0).slice(0, 8);
-  const maxImportance = Math.max(0.0001, ...topImportance.map((f) => f.importance));
-
   return (
     <div className="min-h-screen bg-vo-bg pb-12 text-vo-text">
       <TopBar title="Predicted Stations" />
@@ -85,52 +63,27 @@ export function PlannerPredictionsPage() {
         <div>
           <h1 className="flex items-center space-x-2 text-xl font-bold text-vo-text">
             <BrainCircuit className="h-5 w-5 text-vo-accent" />
-            <span>ML Charging Station Prediction</span>
+            <span>New Charging Station Recommendations</span>
           </h1>
           <p className="mt-0.5 max-w-3xl text-xs text-vo-muted">
-            A model trained on where Bengaluru's public chargers already exist (OpenChargeMap), using only the
-            surroundings of each location: nearby POIs, metro and bus stations, substations and locality density.
-            Listed sites have no charger within 1 km but look like places that usually get one.
+            Pick a listed site or click anywhere on the map to see whether a new charging station should be built there.
           </p>
         </div>
-
-        <ScreenState loading={modelInfo.loading} error={modelInfo.error}>
-          {info ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                { label: "Test ROC-AUC", value: info.test_roc_auc.toFixed(3), hint: "Ranking quality on held-out areas" },
-                { label: "Precision", value: pct(info.test_precision), hint: "Predicted stations that were real" },
-                { label: "Recall", value: pct(info.test_recall), hint: "Real stations the model found" },
-                { label: "F1 score", value: info.test_f1.toFixed(3), hint: `Threshold 0.5, ${info.n_test} test samples` },
-              ].map((m) => (
-                <article key={m.label} className="rounded-2xl border border-vo-border bg-vo-surface px-5 py-4">
-                  <p className="text-[12px] text-vo-muted">{m.label}</p>
-                  <p className="mt-2 font-mono text-[28px] font-semibold leading-none text-vo-text">{m.value}</p>
-                  <p className="mt-2 text-[11px] text-vo-muted">{m.hint}</p>
-                </article>
-              ))}
-            </div>
-          ) : null}
-        </ScreenState>
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <section className="overflow-hidden rounded-2xl border border-vo-border bg-vo-surface">
             <div className="flex items-center justify-between px-5 pb-3 pt-4">
               <div>
-                <h2 className="text-[14px] font-semibold text-vo-text">Prediction map</h2>
+                <h2 className="text-[14px] font-semibold text-vo-text">Recommendation map</h2>
                 <p className="mt-0.5 text-[11px] text-vo-muted">
-                  Numbered pins are predictions, small dots are existing chargers. Click anywhere to score that point.
+                  Numbered pins are candidate sites, small dots are existing chargers. Click anywhere to check that point.
                 </p>
               </div>
               <div className="flex items-center gap-3 text-[11px] text-vo-muted">
-                {[
-                  { c: probabilityColor(0.6), l: "50%+" },
-                  { c: probabilityColor(0.4), l: "30-50%" },
-                  { c: probabilityColor(0.1), l: "<30%" },
-                ].map((x) => (
-                  <span key={x.l} className="flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: x.c }} />
-                    {x.l}
+                {(["BUILD A STATION", "DO NOT BUILD A STATION"] as const).map((r) => (
+                  <span key={r} className="flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: recommendationColor(r) }} />
+                    {r === "BUILD A STATION" ? "Build" : "Do not build"}
                   </span>
                 ))}
               </div>
@@ -149,15 +102,15 @@ export function PlannerPredictionsPage() {
 
           <section className="flex max-h-[600px] flex-col rounded-2xl border border-vo-border bg-vo-surface">
             <div className="px-5 pb-3 pt-4">
-              <h2 className="text-[14px] font-semibold text-vo-text">Top predicted sites</h2>
-              <p className="mt-0.5 text-[11px] text-vo-muted">Unserved candidate sites, at least 1 km apart</p>
+              <h2 className="text-[14px] font-semibold text-vo-text">Candidate sites</h2>
+              <p className="mt-0.5 text-[11px] text-vo-muted">Sites without a nearby charger, at least 1 km apart</p>
             </div>
             <div className="vo-scroll min-h-0 flex-1 overflow-auto px-3 pb-3">
               <ScreenState
                 loading={predictions.loading}
                 error={predictions.error}
                 empty={!predictions.loading && (predictions.data?.length ?? 0) === 0}
-                emptyMessage="No predictions available."
+                emptyMessage="No candidate sites available."
               >
                 <ul className="space-y-1.5">
                   {(predictions.data ?? []).map((p) => (
@@ -171,29 +124,13 @@ export function PlannerPredictionsPage() {
                             : "border-transparent hover:border-vo-border hover:bg-vo-bg"
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-vo-text">
-                              <span className="mr-1.5 font-mono text-vo-muted">{p.rank}.</span>
-                              {p.name}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-vo-muted">
-                              <span className="capitalize">{categoryLabel(p.category)}</span>
-                              {p.nearest_charger_km != null ? ` · nearest charger ${p.nearest_charger_km.toFixed(1)} km` : ""}
-                            </p>
-                          </div>
-                          <span
-                            className="shrink-0 font-mono text-xs font-bold"
-                            style={{ color: probabilityColor(p.probability) }}
-                          >
-                            {pct(p.probability)}
-                          </span>
-                        </div>
-                        <div className="mt-2 h-1 overflow-hidden rounded-full bg-vo-border">
-                          <div
-                            className="h-full rounded-full"
-                            style={{ width: pct(p.probability), background: probabilityColor(p.probability) }}
-                          />
+                        <p className="truncate text-xs font-semibold text-vo-text">
+                          <span className="mr-1.5 font-mono text-vo-muted">{p.rank}.</span>
+                          {p.name}
+                        </p>
+                        <div className="mt-1 flex items-center justify-between gap-3">
+                          <span className="text-[11px] capitalize text-vo-muted">{categoryLabel(p.category)}</span>
+                          <RecommendationBadge value={p.recommendation} />
                         </div>
                       </button>
                     </li>
@@ -205,17 +142,13 @@ export function PlannerPredictionsPage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <ChartCard title={selected ? selected.name : "Selected site"} meta="WHY THE MODEL SCORED IT">
+          <ChartCard title={selected ? selected.name : "Selected site"} meta="RECOMMENDATION">
             {selected ? (
-              <div className="space-y-3">
-                <p className="text-xs text-vo-soft">
-                  Predicted probability{" "}
-                  <span className="font-mono font-bold" style={{ color: probabilityColor(selected.probability) }}>
-                    {pct(selected.probability)}
-                  </span>
-                  , {categoryLabel(selected.category)} at {selected.latitude.toFixed(4)}, {selected.longitude.toFixed(4)}.
+              <div className="space-y-2">
+                <p className="text-xs capitalize text-vo-soft">
+                  {categoryLabel(selected.category)} at {selected.latitude.toFixed(4)}, {selected.longitude.toFixed(4)}
                 </p>
-                <FeatureList features={selected.key_features} />
+                <RecommendationBadge value={selected.recommendation} />
               </div>
             ) : (
               <p className="text-xs text-vo-muted">Pick a site from the list or the map.</p>
@@ -224,92 +157,24 @@ export function PlannerPredictionsPage() {
 
           <ChartCard title="Check any location" meta="CLICK ON THE MAP">
             {checking ? (
-              <p className="text-xs text-vo-muted">Scoring location…</p>
+              <p className="text-xs text-vo-muted">Checking location…</p>
             ) : checkError ? (
               <p className="text-xs text-vo-red">{checkError}</p>
             ) : checked ? (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs text-vo-soft">
                   <Crosshair className="h-3.5 w-3.5" />
                   <span>
-                    {checked.latitude.toFixed(4)}, {checked.longitude.toFixed(4)}:{" "}
-                    <span className="font-mono font-bold" style={{ color: probabilityColor(checked.probability) }}>
-                      {pct(checked.probability)}
-                    </span>{" "}
-                    {checked.predicted_station ? "predicted station location" : "not predicted as a station location"}
-                    {checked.already_served && checked.nearest_charger_km != null
-                      ? `, already served (charger ${checked.nearest_charger_km.toFixed(2)} km away)`
-                      : ""}
+                    {checked.latitude.toFixed(4)}, {checked.longitude.toFixed(4)}
                   </span>
                 </div>
-                <FeatureList features={checked.key_features} />
+                <RecommendationBadge value={checked.recommendation} />
               </div>
             ) : (
-              <p className="text-xs text-vo-muted">Click anywhere inside Bengaluru on the map to get a prediction.</p>
+              <p className="text-xs text-vo-muted">Click anywhere inside Bengaluru on the map to get a recommendation.</p>
             )}
           </ChartCard>
         </div>
-
-        {info ? (
-          <div className="grid gap-6 lg:grid-cols-2">
-            <ChartCard title="Feature importance" meta="PERMUTATION, DROP IN TEST ROC-AUC">
-              <ul className="space-y-2">
-                {topImportance.map((f) => (
-                  <li key={f.feature} className="text-xs">
-                    <div className="flex justify-between text-vo-soft">
-                      <span>{f.label}</span>
-                      <span className="font-mono">{f.importance.toFixed(3)}</span>
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-vo-border">
-                      <div
-                        className="h-full rounded-full bg-[#4F6F9F]"
-                        style={{ width: `${(f.importance / maxImportance) * 100}%` }}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </ChartCard>
-
-            <ChartCard title="Model training" meta={`SELECTED: ${(MODEL_LABEL[info.model_name] ?? info.model_name).toUpperCase()}`}>
-              <div className="space-y-4 text-xs">
-                <table className="w-full text-left">
-                  <thead>
-                    <tr className="border-b border-vo-border font-mono uppercase text-vo-muted">
-                      <th className="pb-2 font-semibold">Model</th>
-                      <th className="pb-2 font-semibold">Spatial CV ROC-AUC</th>
-                    </tr>
-                  </thead>
-                  <tbody className="text-vo-soft">
-                    {Object.entries(info.cv_results).map(([name, r]) => (
-                      <tr key={name} className={name === info.model_name ? "font-semibold text-vo-text" : ""}>
-                        <td className="py-1.5">{MODEL_LABEL[name] ?? name}</td>
-                        <td className="py-1.5 font-mono">
-                          {r.mean_roc_auc.toFixed(3)} ± {r.std_roc_auc.toFixed(3)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="grid grid-cols-2 gap-3 text-vo-soft">
-                  <p>
-                    Samples: <span className="font-mono text-vo-text">{info.n_samples}</span> ({info.n_positive} real
-                    chargers, {info.n_negative} negatives)
-                  </p>
-                  <p>
-                    Split: <span className="font-mono text-vo-text">{info.n_train}</span> train /{" "}
-                    <span className="font-mono text-vo-text">{info.n_test}</span> test by area
-                  </p>
-                  <p>
-                    Confusion: TP {info.confusion_matrix.tp}, FP {info.confusion_matrix.fp}, FN{" "}
-                    {info.confusion_matrix.fn}, TN {info.confusion_matrix.tn}
-                  </p>
-                  <p>Trained {new Date(info.trained_at).toLocaleDateString()}</p>
-                </div>
-              </div>
-            </ChartCard>
-          </div>
-        ) : null}
       </div>
     </div>
   );

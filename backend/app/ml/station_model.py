@@ -1,33 +1,47 @@
-"""ML model: predicting EV charging station locations for the planner.
+#!/usr/bin/env python3
+"""ML model: should a NEW EV charging station be built at this location?
 
-This file is the whole model -- data loading, feature engineering, training,
-testing, model selection, saving and loading, and prediction. The API layer
+This file is the whole model -- data loading, feature engineering, labelling,
+training, testing, saving and loading, and prediction. The API layer
 (app/services/station_prediction_service.py) only imports from here.
 
 Task
 ----
-Binary classification: "does a location look like a place where a public EV
-charging station gets built in Bengaluru?"
+Binary classification with a Random Forest:
+    1 = BUILD A STATION, 0 = DO NOT BUILD A STATION.
 
-  label 1 (positive)  real, currently-listed public charger locations from
-                      OpenChargeMap (data/chargers_bengaluru.json), one
-                      sample per OCM POI (multi-connector POIs deduplicated).
-  label 0 (negative)  OSM candidate sites (data/candidate_sites_bengaluru.json)
-                      with no charger within NEGATIVE_MIN_CHARGER_KM, plus a
-                      sample of random background points inside the BBMP
-                      boundary box, filtered the same way. Candidates between
-                      POSITIVE_MATCH_KM and NEGATIVE_MIN_CHARGER_KM of a charger
-                      are ambiguous and left out of training entirely.
+Target: "unserved demand gap"
+-----------------------------
+The data has no record of where stations *should* be built (chargers carry no
+build dates), and "a charger exists here" is not the same question -- an
+existing station is, by definition, a place that no longer needs a new one.
+So the target is a planning rule built from three independent data sources.
+A location is BUILD when ALL three hold:
 
-Features are computed ONLY from the city context around a point -- POIs,
-substations, localities, distance to the centre. Distance to existing
-chargers is deliberately NOT a feature: that is the label, and including it
-would let the model "predict" stations by looking them up.
+  1. Unserved    -- no existing public charger (OpenChargeMap,
+                    data/chargers_bengaluru.json) within UNSERVED_MIN_KM.
+                    57% of candidate sites already have one within 1 km.
+  2. Grid ready  -- an electrical substation (OSM/BESCOM) within GRID_MAX_KM.
+                    1 km is used because every candidate site has one within
+                    3 km, so a looser radius would not discriminate.
+  3. Proven demand -- its demand score (mean percentile rank of POI density,
+                    metro access, parking capacity and locality density, see
+                    DEMAND_COMPONENTS) is at least the MEDIAN demand score of
+                    the locations where Bengaluru's chargers already are, i.e.
+                    the area is at least as busy as a typical place the market
+                    has already found worth serving. The threshold is derived
+                    from the data at training time, not hand-picked.
 
-At inference time the model scores every candidate site. The planner sees the
-ones with a high predicted probability that do NOT already have a charger
-nearby: places whose surroundings look like Bengaluru's existing charging
-locations but which are still unserved.
+Samples are every OSM candidate site (data/candidate_sites_bengaluru.json:
+parking, fuel stations, malls, bus and metro stations) plus random background
+points inside the BBMP boundary box. Existing charger locations are used only
+for coverage and for calibrating the demand threshold, never as labels.
+
+Features are the city context around a point (POIs, substations, localities,
+distance to the centre) plus current coverage (distance to the nearest
+charger, chargers within 2 km). Because the label is a rule over these same
+signals, the forest largely learns that rule: high test scores show it applies
+the rule reliably to unseen areas, not that the rule is the only right one.
 
 Evaluation
 ----------
@@ -37,17 +51,18 @@ neighbours on both sides and overstates accuracy. Every split here is
 cells go to either train or test (GroupShuffleSplit / GroupKFold).
 
   1. Hold out ~20% of spatial blocks as the test set.
-  2. On the remaining 80%, compare candidate models with 5-fold spatial CV
-     (ROC-AUC); pick the best.
-  3. Fit the winner on the 80%, report ROC-AUC, average precision, accuracy,
-     precision, recall, F1 and the confusion matrix on the untouched test set,
-     plus permutation feature importance.
-  4. Refit the winner on all data and save it with the metrics.
+  2. On the remaining 80%, run 5-fold spatial CV of the Random Forest
+     (ROC-AUC) as a stability check.
+  3. Fit on the 80% and report precision, recall, ROC-AUC, the confusion
+     matrix and a classification report on the untouched test set. The ROC
+     curve is saved to app/ml/outputs/station_model_roc.png.
+  4. Refit on all data and save it with the metrics (app/ml/artifacts/).
 
 Usage (from backend/):
 
-    python -m app.ml.station_model            # train, test, save artifact
-    python -m app.ml.station_model --no-save  # train and test only
+    ../.venv/bin/python app/ml/station_model.py            # train, test, save model
+    ../.venv/bin/python app/ml/station_model.py --no-save  # train and test only
+    ../.venv/bin/python -m app.ml.station_model            # same, module form
 """
 
 from __future__ import annotations
@@ -55,6 +70,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,23 +79,25 @@ from typing import Any
 import joblib
 import numpy as np
 import sklearn
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
+    classification_report,
     confusion_matrix,
     f1_score,
     precision_score,
     recall_score,
     roc_auc_score,
+    roc_curve,
 )
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, cross_val_score
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 
-from app.services import mock_store
+if __package__ in (None, ""):  # run as `python app/ml/station_model.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services import mock_store  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -90,6 +108,8 @@ RANDOM_STATE = 42
 ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
 MODEL_PATH = ARTIFACT_DIR / "station_model.joblib"
 METRICS_PATH = ARTIFACT_DIR / "station_model_metrics.json"
+OUTPUT_DIR = Path(__file__).resolve().parent / "outputs"
+ROC_PNG_PATH = OUTPUT_DIR / "station_model_roc.png"
 
 # Same BBMP / Greater Bengaluru Authority bounds every data file was fetched
 # for (see data/README.md and site_service.BBMP_BBOX).
@@ -101,9 +121,13 @@ BBOX = {
 }
 CITY_CENTRE = (12.9716, 77.5946)  # MG Road / Vidhana Soudha area
 
-POSITIVE_MATCH_KM = 0.3  # a candidate this close to a charger is "served"
-NEGATIVE_MIN_CHARGER_KM = 1.0  # negatives must be at least this far from any charger
-BACKGROUND_NEGATIVES_PER_POSITIVE = 1.5
+# BUILD target (see module docstring)
+UNSERVED_MIN_KM = 1.0  # no charger within this -> unserved
+GRID_MAX_KM = 1.0  # substation within this -> grid ready
+DEMAND_REFERENCE_QUANTILE = 0.5  # demand >= this quantile of existing-charger sites
+CHARGER_COUNT_RADIUS_KM = 2.0
+N_BACKGROUND = 400  # random points inside the BBOX added to the candidate sites
+CLASS_NAMES = ("DO NOT BUILD A STATION", "BUILD A STATION")
 SPATIAL_BLOCK_DEG = 0.02  # ~2.2 km grid cells for spatial splits
 TEST_SIZE = 0.2
 CV_FOLDS = 5
@@ -127,8 +151,19 @@ FEATURE_NAMES: list[str] = (
         "localities_1km",
         "localities_3km",
         "dist_city_centre_km",
+        "dist_charger_km",
+        "chargers_2km",
     ]
 )
+
+# (feature, direction) -- direction -1 means "smaller is more demand".
+DEMAND_COMPONENTS: list[tuple[str, int]] = [
+    ("poi_count_2km", 1),
+    ("poi_count_500m", 1),
+    ("dist_metro_station_km", -1),
+    ("parking_capacity_1km", 1),
+    ("localities_3km", 1),
+]
 
 FEATURE_LABELS: dict[str, str] = {
     **{f"count_{c}_1km": f"{c.replace('_', ' ').title()}s within 1 km" for c in CATEGORIES},
@@ -142,6 +177,8 @@ FEATURE_LABELS: dict[str, str] = {
     "localities_1km": "Localities within 1 km",
     "localities_3km": "Localities within 3 km",
     "dist_city_centre_km": "Distance to city centre",
+    "dist_charger_km": "Distance to nearest existing charger",
+    "chargers_2km": "Existing chargers within 2 km",
 }
 
 
@@ -232,8 +269,8 @@ class CityContext:
         )
 
     def nearest_charger_km(self, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
-        """Distance to the nearest existing charger. Used for LABELS and for
-        the planner's "already served" filter -- never as a model feature."""
+        """Distance to the nearest existing charger: the coverage feature, the
+        "unserved" part of the BUILD target and the planner's served filter."""
         if len(self.chg_lat) == 0:
             return np.full(len(lat), np.inf)
         return haversine_matrix(lat, lon, self.chg_lat, self.chg_lon).min(axis=1)
@@ -289,6 +326,14 @@ def build_features(ctx: CityContext, lat: np.ndarray, lon: np.ndarray) -> np.nda
     centre = haversine_matrix(lat, lon, np.array([CITY_CENTRE[0]]), np.array([CITY_CENTRE[1]]))[:, 0]
     columns.append(centre)
 
+    # Current charging coverage -- the "gap" half of build-or-not.
+    columns.append(np.minimum(ctx.nearest_charger_km(lat, lon), DISTANCE_CAP_KM))
+    if len(ctx.chg_lat):
+        d_chg = haversine_matrix(lat, lon, ctx.chg_lat, ctx.chg_lon)
+        columns.append((d_chg <= CHARGER_COUNT_RADIUS_KM).sum(axis=1).astype(float))
+    else:
+        columns.append(np.zeros(len(lat)))
+
     X = np.column_stack(columns)
     assert X.shape[1] == len(FEATURE_NAMES)
     return X
@@ -306,7 +351,8 @@ class Dataset:
     groups: np.ndarray
     lat: np.ndarray
     lon: np.ndarray
-    source: np.ndarray  # "charger" | "candidate" | "background"
+    source: np.ndarray  # "candidate" | "background"
+    demand_threshold: float = 0.0
 
 
 def spatial_groups(lat: np.ndarray, lon: np.ndarray, block_deg: float = SPATIAL_BLOCK_DEG) -> np.ndarray:
@@ -315,39 +361,52 @@ def spatial_groups(lat: np.ndarray, lon: np.ndarray, block_deg: float = SPATIAL_
     return rows * 100_000 + cols
 
 
+def demand_score(X: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Mean percentile rank (0..1) of the DEMAND_COMPONENTS, ranked against a
+    fixed reference matrix (all candidate sites) so a point's score does not
+    depend on which other points are in the batch."""
+    idx = {name: i for i, name in enumerate(FEATURE_NAMES)}
+    ranks = []
+    for name, direction in DEMAND_COMPONENTS:
+        ref = np.sort(reference[:, idx[name]] * direction)
+        vals = X[:, idx[name]] * direction
+        ranks.append(np.searchsorted(ref, vals, side="right") / max(len(ref), 1))
+    return np.mean(ranks, axis=0)
+
+
+def build_labels(X: np.ndarray, demand: np.ndarray, demand_threshold: float) -> np.ndarray:
+    """BUILD (1) = unserved AND grid ready AND proven demand."""
+    idx = {name: i for i, name in enumerate(FEATURE_NAMES)}
+    unserved = X[:, idx["dist_charger_km"]] >= UNSERVED_MIN_KM
+    grid_ready = X[:, idx["dist_substation_km"]] <= GRID_MAX_KM
+    return (unserved & grid_ready & (demand >= demand_threshold)).astype(int)
+
+
 def build_dataset(ctx: CityContext, random_state: int = RANDOM_STATE) -> Dataset:
     if len(ctx.chargers) == 0:
         raise RuntimeError(
             "No real chargers loaded (data/chargers_bengaluru.json missing). "
-            "The model needs real charger locations as positive labels."
+            "The model needs real charger locations to measure coverage and demand."
         )
     rng = np.random.default_rng(random_state)
 
-    in_box = (
-        (ctx.chg_lat >= BBOX["min_lat"])
-        & (ctx.chg_lat <= BBOX["max_lat"])
-        & (ctx.chg_lon >= BBOX["min_lon"])
-        & (ctx.chg_lon <= BBOX["max_lon"])
-    )
-    pos_lat, pos_lon = ctx.chg_lat[in_box], ctx.chg_lon[in_box]
-
-    cand_dist = ctx.nearest_charger_km(ctx.cand_lat, ctx.cand_lon)
-    neg_mask = cand_dist >= NEGATIVE_MIN_CHARGER_KM
-    cneg_lat, cneg_lon = ctx.cand_lat[neg_mask], ctx.cand_lon[neg_mask]
-
-    n_bg = int(len(pos_lat) * BACKGROUND_NEGATIVES_PER_POSITIVE)
-    bg_lat_all = rng.uniform(BBOX["min_lat"], BBOX["max_lat"], n_bg * 3)
-    bg_lon_all = rng.uniform(BBOX["min_lon"], BBOX["max_lon"], n_bg * 3)
-    keep = ctx.nearest_charger_km(bg_lat_all, bg_lon_all) >= NEGATIVE_MIN_CHARGER_KM
-    bg_lat, bg_lon = bg_lat_all[keep][:n_bg], bg_lon_all[keep][:n_bg]
-
-    lat = np.concatenate([pos_lat, cneg_lat, bg_lat])
-    lon = np.concatenate([pos_lon, cneg_lon, bg_lon])
-    y = np.concatenate([np.ones(len(pos_lat)), np.zeros(len(cneg_lat)), np.zeros(len(bg_lat))]).astype(int)
-    source = np.array(["charger"] * len(pos_lat) + ["candidate"] * len(cneg_lat) + ["background"] * len(bg_lat))
+    bg_lat = rng.uniform(BBOX["min_lat"], BBOX["max_lat"], N_BACKGROUND)
+    bg_lon = rng.uniform(BBOX["min_lon"], BBOX["max_lon"], N_BACKGROUND)
+    lat = np.concatenate([ctx.cand_lat, bg_lat])
+    lon = np.concatenate([ctx.cand_lon, bg_lon])
+    source = np.array(["candidate"] * len(ctx.cand_lat) + ["background"] * N_BACKGROUND)
 
     X = build_features(ctx, lat, lon)
-    return Dataset(X=X, y=y, groups=spatial_groups(lat, lon), lat=lat, lon=lon, source=source)
+    reference = X[: len(ctx.cand_lat)]
+
+    # Demand bar = median demand where the market already built chargers.
+    X_chg = build_features(ctx, ctx.chg_lat, ctx.chg_lon)
+    threshold = float(np.quantile(demand_score(X_chg, reference), DEMAND_REFERENCE_QUANTILE))
+
+    y = build_labels(X, demand_score(X, reference), threshold)
+    return Dataset(
+        X=X, y=y, groups=spatial_groups(lat, lon), lat=lat, lon=lon, source=source, demand_threshold=threshold
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -355,30 +414,22 @@ def build_dataset(ctx: CityContext, random_state: int = RANDOM_STATE) -> Dataset
 # ---------------------------------------------------------------------------
 
 
+MODEL_NAME = "random_forest"
+
+
+def make_model() -> RandomForestClassifier:
+    return RandomForestClassifier(
+        n_estimators=400,
+        min_samples_leaf=3,
+        class_weight="balanced_subsample",
+        n_jobs=-1,
+        random_state=RANDOM_STATE,
+    )
+
+
 def candidate_models() -> dict[str, Any]:
-    return {
-        "logistic_regression": Pipeline(
-            [
-                ("scale", StandardScaler()),
-                ("clf", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=RANDOM_STATE)),
-            ]
-        ),
-        "random_forest": RandomForestClassifier(
-            n_estimators=400,
-            min_samples_leaf=3,
-            class_weight="balanced_subsample",
-            n_jobs=-1,
-            random_state=RANDOM_STATE,
-        ),
-        "gradient_boosting": HistGradientBoostingClassifier(
-            max_iter=300,
-            learning_rate=0.05,
-            max_leaf_nodes=15,
-            l2_regularization=1.0,
-            class_weight="balanced",
-            random_state=RANDOM_STATE,
-        ),
-    }
+    """Kept for compatibility with existing callers: the only model is the Random Forest."""
+    return {MODEL_NAME: make_model()}
 
 
 def _test_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: float = DECISION_THRESHOLD) -> dict[str, Any]:
@@ -393,7 +444,56 @@ def _test_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: float = DECI
         "f1": round(float(f1_score(y_true, pred, zero_division=0)), 4),
         "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
         "threshold": threshold,
+        "roc_curve": _roc_points(y_true, proba),
+        "classification_report": classification_report(
+            y_true, pred, labels=[0, 1], target_names=list(CLASS_NAMES), output_dict=True, zero_division=0
+        ),
     }
+
+
+def recommend(proba: Any, threshold: float = DECISION_THRESHOLD) -> Any:
+    """Map BUILD probabilities to "BUILD A STATION" / "DO NOT BUILD A STATION"."""
+    if np.ndim(proba) == 0:
+        return CLASS_NAMES[int(float(proba) >= threshold)]
+    return np.where(np.asarray(proba) >= threshold, CLASS_NAMES[1], CLASS_NAMES[0])
+
+
+def _roc_points(y_true: np.ndarray, proba: np.ndarray, max_points: int = 60) -> list[dict[str, Any]]:
+    fpr, tpr, thr = roc_curve(y_true, proba)
+    keep = np.unique(np.linspace(0, len(fpr) - 1, min(len(fpr), max_points)).astype(int))
+    return [
+        {
+            "fpr": round(float(fpr[i]), 4),
+            "tpr": round(float(tpr[i]), 4),
+            "threshold": None if not np.isfinite(thr[i]) else round(float(thr[i]), 4),
+        }
+        for i in keep
+    ]
+
+
+def save_roc_png(points: list[dict[str, Any]], auc: float, path: Path = ROC_PNG_PATH) -> bool:
+    """Save the ROC curve image. Returns False if matplotlib is not installed."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(5.5, 5))
+    ax.plot([p["fpr"] for p in points], [p["tpr"] for p in points], lw=2, label=f"Random Forest (AUC = {auc:.4f})")
+    ax.plot([0, 1], [0, 1], ls="--", color="grey", lw=1, label="Chance")
+    ax.set_xlabel("False positive rate")
+    ax.set_ylabel("True positive rate (recall)")
+    ax.set_title("Build-a-station model: ROC curve (spatial test set)")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1.01)
+    ax.legend(loc="lower right")
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    return True
 
 
 def train_and_evaluate(ctx: CityContext | None = None, verbose: bool = True) -> tuple[Any, dict[str, Any]]:
@@ -406,9 +506,14 @@ def train_and_evaluate(ctx: CityContext | None = None, verbose: bool = True) -> 
             print(msg)
 
     log(
-        f"Dataset: {len(data.y)} samples -- {int(data.y.sum())} charger locations (positive), "
-        f"{int((data.source == 'candidate').sum())} unserved candidate sites + "
-        f"{int((data.source == 'background').sum())} background points (negative)"
+        f"Target: BUILD A STATION = no charger within {UNSERVED_MIN_KM:g} km AND substation within "
+        f"{GRID_MAX_KM:g} km AND demand score >= {data.demand_threshold:.3f} "
+        "(median of existing charger sites)"
+    )
+    log(
+        f"Dataset: {len(data.y)} samples ({int((data.source == 'candidate').sum())} candidate sites + "
+        f"{int((data.source == 'background').sum())} background points) -- "
+        f"{int(data.y.sum())} BUILD, {int((data.y == 0).sum())} DO NOT BUILD"
     )
 
     # 1. Spatial hold-out split
@@ -418,28 +523,33 @@ def train_and_evaluate(ctx: CityContext | None = None, verbose: bool = True) -> 
     X_te, y_te = data.X[test_idx], data.y[test_idx]
     log(f"Spatial split: {len(train_idx)} train / {len(test_idx)} test samples, no grid cell in both")
 
-    # 2. Model selection with spatial CV on the training portion
+    # 2. Spatial CV of the Random Forest on the training portion
     cv = GroupKFold(n_splits=CV_FOLDS)
-    cv_results: dict[str, dict[str, float]] = {}
-    for name, model in candidate_models().items():
-        scores = cross_val_score(model, X_tr, y_tr, groups=g_tr, cv=cv, scoring="roc_auc")
-        cv_results[name] = {"mean_roc_auc": round(float(scores.mean()), 4), "std_roc_auc": round(float(scores.std()), 4)}
-        log(f"  CV {name:<20} ROC-AUC {scores.mean():.3f} +/- {scores.std():.3f}")
-    best_name = max(cv_results, key=lambda n: cv_results[n]["mean_roc_auc"])
-    log(f"Selected model: {best_name}")
+    scores = cross_val_score(make_model(), X_tr, y_tr, groups=g_tr, cv=cv, scoring="roc_auc")
+    cv_results = {MODEL_NAME: {"mean_roc_auc": round(float(scores.mean()), 4), "std_roc_auc": round(float(scores.std()), 4)}}
+    log(f"Random Forest {CV_FOLDS}-fold spatial CV ROC-AUC: {scores.mean():.3f} +/- {scores.std():.3f}")
+    best_name = MODEL_NAME
 
     # 3. Test on untouched spatial blocks
-    model = candidate_models()[best_name]
+    model = make_model()
     model.fit(X_tr, y_tr)
     proba_te = model.predict_proba(X_te)[:, 1]
+    pred_te = (proba_te >= DECISION_THRESHOLD).astype(int)
     test = _test_metrics(y_te, proba_te)
-    log(
-        f"Test: ROC-AUC {test['roc_auc']:.3f}  AP {test['average_precision']:.3f}  "
-        f"accuracy {test['accuracy']:.3f}  precision {test['precision']:.3f}  "
-        f"recall {test['recall']:.3f}  F1 {test['f1']:.3f}"
-    )
     cm = test["confusion_matrix"]
-    log(f"Confusion matrix: TN={cm['tn']} FP={cm['fp']} FN={cm['fn']} TP={cm['tp']}")
+    log("")
+    log(f"=== Test set evaluation ({len(test_idx)} samples, threshold {DECISION_THRESHOLD}) ===")
+    log(f"Precision Score : {test['precision']:.4f}")
+    log(f"Recall Score    : {test['recall']:.4f}")
+    log(f"ROC-AUC Score   : {test['roc_auc']:.4f}")
+    log("")
+    log("Confusion Matrix (rows = actual, columns = predicted):")
+    log(f"  {'':<24}{'DO NOT BUILD':>14}{'BUILD':>8}")
+    log(f"  {'DO NOT BUILD A STATION':<24}{cm['tn']:>14}{cm['fp']:>8}")
+    log(f"  {'BUILD A STATION':<24}{cm['fn']:>14}{cm['tp']:>8}")
+    log("")
+    log("Classification Report:")
+    log(classification_report(y_te, pred_te, labels=[0, 1], target_names=list(CLASS_NAMES), digits=4, zero_division=0))
 
     perm = permutation_importance(
         model, X_te, y_te, scoring="roc_auc", n_repeats=10, random_state=RANDOM_STATE, n_jobs=-1
@@ -461,7 +571,7 @@ def train_and_evaluate(ctx: CityContext | None = None, verbose: bool = True) -> 
         log(f"  {row['label']:<40} {row['importance']:+.4f}")
 
     # 4. Final model on all data
-    final = candidate_models()[best_name]
+    final = make_model()
     final.fit(data.X, data.y)
 
     report = {
@@ -474,13 +584,24 @@ def train_and_evaluate(ctx: CityContext | None = None, verbose: bool = True) -> 
         "n_train": int(len(train_idx)),
         "n_test": int(len(test_idx)),
         "features": FEATURE_NAMES,
-        "cv": {"folds": CV_FOLDS, "strategy": "GroupKFold on spatial blocks", "results": cv_results},
+        "target": {
+            "name": "build_new_station",
+            "classes": list(CLASS_NAMES),
+            "rule": "BUILD A STATION = no charger within unserved_min_km AND substation within grid_max_km "
+            "AND demand score >= demand_threshold (median demand of existing charger sites)",
+            "unserved_min_km": UNSERVED_MIN_KM,
+            "grid_max_km": GRID_MAX_KM,
+            "demand_threshold": round(data.demand_threshold, 4),
+            "demand_components": [name for name, _ in DEMAND_COMPONENTS],
+        },
+        "cv": {"folds": CV_FOLDS, "strategy": "GroupKFold on spatial blocks (Random Forest only)", "results": cv_results},
         "test": test,
         "feature_importance": importance,
         "data_sources": {
-            "positives": "OpenChargeMap public chargers (data/chargers_bengaluru.json)",
-            "negatives": "OSM candidate sites >= 1 km from any charger + random background points",
-            "features": "OSM candidate sites, OSM/BESCOM substations, OSM localities",
+            "samples": "OSM candidate sites (data/candidate_sites_bengaluru.json) + random background points",
+            "labels": "Unserved demand gap: no charger within 1 km + substation within 1 km + proven demand",
+            "coverage": "OpenChargeMap public chargers (data/chargers_bengaluru.json)",
+            "features": "OSM candidate sites, OSM/BESCOM substations, OSM localities, OCM chargers",
         },
     }
     return final, report
@@ -543,11 +664,15 @@ def suppress_nearby(rows: list[dict[str, Any]], min_km: float, limit: int) -> li
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train and test the charging station prediction model.")
-    parser.add_argument("--no-save", action="store_true", help="Evaluate only; do not write the artifact.")
+    parser = argparse.ArgumentParser(description="Train and test the build-a-new-station Random Forest.")
+    parser.add_argument("--no-save", action="store_true", help="Do not overwrite the saved model / metrics.")
     args = parser.parse_args()
 
     model, report = train_and_evaluate(verbose=True)
+    if save_roc_png(report["test"]["roc_curve"], report["test"]["roc_auc"]):
+        print(f"ROC Curve saved to {ROC_PNG_PATH}")
+    else:
+        print("ROC Curve image skipped: matplotlib is not installed (pip install matplotlib)")
     if not args.no_save:
         save(model, report)
         print(f"Saved model to {MODEL_PATH}")
