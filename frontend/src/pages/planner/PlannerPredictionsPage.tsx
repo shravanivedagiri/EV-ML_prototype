@@ -8,14 +8,30 @@ import { ScreenState } from "../../components/common/ScreenState";
 import { useChargers } from "../../hooks/useApiData";
 import { useAsync } from "../../hooks/useAsync";
 import { getPredictedStations, predictStationAt } from "../../services/api";
-import type { BuildRecommendation, PointPrediction } from "../../types";
+import type { BuildRecommendation, PointPrediction, PredictionFeature } from "../../types";
 import { getErrorMessage } from "../../utils/errors";
+import { haversineKm } from "../../utils/geo";
 import { recommendationColor } from "../../utils/predictions";
 
 const LIMIT = 20;
 
+// A free map click within this radius of an already-scored candidate pin is
+// treated as "that pin", not a fresh prediction. Candidate scores are peaked
+// around their exact coordinate (distance-to-charger/substation/POI features
+// change fast over a few hundred metres), so without this a click a short
+// way off a pin marked BUILD can land in a different, unfavourable feature
+// neighbourhood and come back DO NOT BUILD — same spot visually, opposite
+// answer, which reads as "Check any location" being broken.
+const SNAP_KM = 0.15;
+
 function categoryLabel(category: string): string {
   return category.replace(/_/g, " ");
+}
+
+function formatFeatureValue(feature: PredictionFeature): string {
+  if (feature.key.endsWith("_km")) return `${feature.value.toFixed(2)} km`;
+  if (feature.key.endsWith("_kv")) return `${feature.value.toFixed(0)} kV`;
+  return feature.value.toFixed(0);
 }
 
 function RecommendationBadge({ value }: { value: BuildRecommendation }) {
@@ -27,6 +43,42 @@ function RecommendationBadge({ value }: { value: BuildRecommendation }) {
     >
       {value}
     </span>
+  );
+}
+
+function PredictionMetrics({
+  probability,
+  features,
+}: {
+  probability: number;
+  features: PredictionFeature[];
+}) {
+  return (
+    <div className="space-y-2.5">
+      <div>
+        <div className="mb-1 flex items-center justify-between text-[11px] text-vo-muted">
+          <span>Build probability</span>
+          <span className="font-mono font-semibold text-vo-text">{Math.round(probability * 100)}%</span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-vo-bg">
+          <div
+            className="h-full rounded-full"
+            style={{
+              width: `${Math.round(probability * 100)}%`,
+              background: probability >= 0.5 ? "#2F7D5B" : "#6B7A90",
+            }}
+          />
+        </div>
+      </div>
+      <ul className="space-y-1">
+        {features.map((f) => (
+          <li key={f.key} className="flex items-center justify-between gap-3 text-[11px]">
+            <span className="text-vo-muted">{f.label}</span>
+            <span className="shrink-0 font-mono font-medium text-vo-text">{formatFeatureValue(f)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -45,6 +97,28 @@ export function PlannerPredictionsPage() {
   );
 
   function handleMapClick(lat: number, lon: number) {
+    // Reuse an already-scored candidate's own result when the click is
+    // effectively on that pin, instead of recomputing for a slightly
+    // different point and risking a mismatched answer. See SNAP_KM above.
+    const nearby = (predictions.data ?? [])
+      .map((p) => ({ p, km: haversineKm(lat, lon, p.latitude, p.longitude) }))
+      .sort((a, b) => a.km - b.km)[0];
+    if (nearby && nearby.km <= SNAP_KM) {
+      setChecking(false);
+      setCheckError(null);
+      setChecked({
+        latitude: nearby.p.latitude,
+        longitude: nearby.p.longitude,
+        probability: nearby.p.probability,
+        predicted_station: nearby.p.recommendation === "BUILD A STATION",
+        recommendation: nearby.p.recommendation,
+        nearest_charger_km: nearby.p.nearest_charger_km,
+        already_served: false,
+        key_features: nearby.p.key_features,
+      });
+      return;
+    }
+
     setChecking(true);
     setCheckError(null);
     predictStationAt(lat, lon)
@@ -144,11 +218,12 @@ export function PlannerPredictionsPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           <ChartCard title={selected ? selected.name : "Selected site"} meta="RECOMMENDATION">
             {selected ? (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <p className="text-xs capitalize text-vo-soft">
                   {categoryLabel(selected.category)} at {selected.latitude.toFixed(4)}, {selected.longitude.toFixed(4)}
                 </p>
                 <RecommendationBadge value={selected.recommendation} />
+                <PredictionMetrics probability={selected.probability} features={selected.key_features} />
               </div>
             ) : (
               <p className="text-xs text-vo-muted">Pick a site from the list or the map.</p>
@@ -161,7 +236,7 @@ export function PlannerPredictionsPage() {
             ) : checkError ? (
               <p className="text-xs text-vo-red">{checkError}</p>
             ) : checked ? (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <div className="flex items-center gap-2 text-xs text-vo-soft">
                   <Crosshair className="h-3.5 w-3.5" />
                   <span>
@@ -169,6 +244,12 @@ export function PlannerPredictionsPage() {
                   </span>
                 </div>
                 <RecommendationBadge value={checked.recommendation} />
+                {checked.already_served ? (
+                  <p className="text-[11px] text-vo-muted">
+                    Within {checked.nearest_charger_km?.toFixed(2)} km of an existing charger — already served.
+                  </p>
+                ) : null}
+                <PredictionMetrics probability={checked.probability} features={checked.key_features} />
               </div>
             ) : (
               <p className="text-xs text-vo-muted">Click anywhere inside Bengaluru on the map to get a recommendation.</p>
